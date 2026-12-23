@@ -1,8 +1,10 @@
+from pathlib import Path
 import sqlite3
 import pandas as pd
 import streamlit as st
 
-DB_PATH = "data/pipeline.db"
+from src.ingest import DB_PATH, fetch_market_data, init_db
+from src.quality_checks import run_quality_checks
 
 st.set_page_config(
     page_title="API Data Quality & Market Dashboard",
@@ -13,12 +15,53 @@ st.set_page_config(
 st.title("Automated API Data Integration & Quality Pipeline")
 st.caption("Sonia Mannepuli · B.S. Computer Science Capstone · Alvernia University (Aug 2019 – May 2023)")
 
+
+def ensure_database(db_path: str) -> None:
+    path = Path(db_path)
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df = fetch_market_data()
+    report = run_quality_checks(df)
+    with sqlite3.connect(db_path) as conn:
+        init_db(conn)
+        conn.execute(
+            """
+            INSERT INTO quality_runs (
+                checked_at, passed, row_count, null_price_count, duplicate_rows, non_positive_prices
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+ (
+ pd. Timestamp.now(tz="UTC").isoformat(),
+                int(report["passed"]),
+                report["row_count"],
+                report["null_price_count"],
+                report["duplicate_rows"],
+                report["non_positive_prices"],
+            ),
+        )
+        if report["passed"]:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO market_prices (symbol, timestamp, price_usd, volume_24h_usd)
+                VALUES (?, ?, ?, ?)
+                """,
+                df[["symbol", "timestamp", "price_usd", "volume_24h_usd"]].itertuples(
+                    index=False, name=None
+                ),
+            )
+        conn.commit()
+
+
 with st.sidebar:
     st.header("Controls")
     limit_runs = st.slider("Quality runs to display", min_value=5, max_value=100, value=20, step=5)
-    st.caption("Tip: Run `python -m src.ingest` to append new snapshots and audit logs.")
+    if st.button("Refresh live API data"):
+        Path(DB_PATH).unlink(missing_ok=True)
+        st.rerun()
 
 try:
+    ensure_database(DB_PATH)
     with sqlite3.connect(DB_PATH) as conn:
         prices = pd.read_sql_query(
             "SELECT symbol, timestamp, price_usd, volume_24h_usd FROM market_prices ORDER BY timestamp DESC",
@@ -30,11 +73,11 @@ try:
             params=(limit_runs,),
         )
 except Exception as exc:
-    st.warning(f"Database not initialized yet. Run `python -m src.ingest` first. ({exc})")
+    st.warning(f"Could not initialize database from API: {exc}")
     st.stop()
 
 if prices.empty or runs.empty:
-    st.info("No records found yet. Run `python -m src.ingest` to populate `data/pipeline.db`.")
+    st.info("No records found yet.")
     st.stop()
 
 prices["timestamp"] = pd.to_datetime(prices["timestamp"], utc=True, errors="coerce")
