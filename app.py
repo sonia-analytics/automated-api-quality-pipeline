@@ -16,7 +16,7 @@ st.caption("Sonia Mannepuli · B.S. Computer Science Capstone · Alvernia Univer
 with st.sidebar:
     st.header("Controls")
     limit_runs = st.slider("Quality runs to display", min_value=5, max_value=100, value=20, step=5)
-    auto_refresh_hint = st.caption("Tip: Run `python -m src.ingest` to append new snapshots and audit logs.")
+    st.caption("Tip: Run `python -m src.ingest` to append new snapshots and audit logs.")
 
 try:
     with sqlite3.connect(DB_PATH) as conn:
@@ -55,7 +55,9 @@ symbols = sorted(prices["symbol"].dropna().unique())
 selected_symbols = st.multiselect("Filter symbols", options=symbols, default=symbols)
 filtered_prices = prices[prices["symbol"].isin(selected_symbols)] if selected_symbols else prices
 
-tab_trends, tab_snapshots, tab_audits = st.tabs(["Price & Volume Trends", "Market Snapshots", "Quality Audits"])
+tab_trends, tab_snapshots, tab_audits = st.tabs(
+    ["Price & Volume Trends", "Market Snapshots", "Quality Audits"]
+)
 
 with tab_trends:
     if not filtered_prices.empty:
@@ -66,7 +68,7 @@ with tab_trends:
             .sort_index()
         )
         st.subheader("Price Trend (USD)")
-        st.line_chart(price_pivot, use_container_width=True)
+        st.line_chart(price_pivot, width="stretch")
 
 vol_pivot = (
  filtered_prices.pivot_table(
@@ -75,12 +77,12 @@ vol_pivot = (
             .sort_index()
         )
         st.subheader("24h Volume (USD)")
-        st.bar_chart(vol_pivot, use_container_width=True)
+        st.bar_chart(vol_pivot, width="stretch")
     else:
         st.info("Select at least one symbol above to view charts.")
 
 with tab_snapshots:
-    st.dataframe(filtered_prices, use_container_width=True, hide_index=True)
+    st.dataframe(filtered_prices, width="stretch", hide_index=True)
     csv_bytes = filtered_prices.to_csv(index=False).encode("utf-8")
     st.download_button(
         label="Download filtered snapshots (CSV)",
@@ -90,4 +92,4 @@ with tab_snapshots:
     )
 
 with tab_audits:
-    st.dataframe(runs, use_container_width=True, hide_index=True)
+    st.dataframe(runs, width="stretch", hide_index=True)
